@@ -330,8 +330,12 @@ def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
 
     q = query.lower()
 
-    # ISS altitude question
-    if "iss" in q and ("altitude" in q or "height" in q or "orbit" in q):
+    # ISS altitude question (broadened keyword match)
+    if "iss" in q and (
+        any(w in q for w in ["altitude", "height", "high", "orbit", "above earth", "how far"])
+        or "how" in q
+        or "what" in q
+    ):
         if len(sat_df) > 0:
             name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
             mm_col = find_col(sat_df, "MEAN_MOTION", "mean_motion")
