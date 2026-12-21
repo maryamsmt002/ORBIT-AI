@@ -12,21 +12,23 @@ Network access is required when this script is run.
 
 from pathlib import Path
 from datetime import date
-import json
 from io import StringIO
+import json
 import requests
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data"
 OUT.mkdir(exist_ok=True)
-TIMEOUT = 60
+TIMEOUT = 45
+
 
 def save_csv(df, filename):
     df.columns = [str(c).strip() for c in df.columns]
     df = df.drop_duplicates()
     df.to_csv(OUT / filename, index=False)
     print(f"Saved {len(df):,} rows -> data/{filename}")
+
 
 def download_celestrak_stations():
     """CelesTrak is a public orbital-element provider."""
@@ -53,10 +55,10 @@ def download_celestrak_stations():
     df["SOURCE"] = "CelesTrak GP data"
     save_csv(df, "satellite_stations_orbital_elements.csv")
 
+
 def download_exoplanets():
     """NASA Exoplanet Archive TAP service; returns one default solution per planet."""
     url = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
-    # Changed 'pscomppars' to 'ps' and removed problematic formatting to avoid HTTP 400
     query = (
         "select pl_name,hostname,discoverymethod,disc_year,pl_orbper,pl_rade,"
         "pl_bmasse,sy_dist,ra,dec from ps "
@@ -75,6 +77,7 @@ def download_exoplanets():
             df[col] = pd.to_numeric(df[col], errors="coerce")
     df["source"] = "NASA Exoplanet Archive TAP / ps"
     save_csv(df, "confirmed_exoplanets_clean.csv")
+
 
 def download_cneos_close_approaches():
     """JPL CNEOS close-approach data, from 2024-01-01 through today's date."""
@@ -99,29 +102,38 @@ def download_cneos_close_approaches():
     with open(OUT / "cneos_query_metadata.json", "w", encoding="utf-8") as f:
         json.dump(payload.get("signature", {}), f, indent=2)
 
-def download_jwst_observations():
-    """Query public JWST observation metadata using astroquery's MAST interface."""
-    try:
-        from astroquery.mast import Observations
-    except ImportError as exc:
-        raise RuntimeError(
-            "Install astroquery with: pip install astroquery"
-        ) from exc
 
-    print("Querying MAST JWST (this may take a minute)...")
-    table = Observations.query_criteria(
-        obs_collection="JWST",
-        dataRights="PUBLIC"
+def download_jwst_observations():
+    """Query public JWST observation metadata using MAST API directly."""
+    url = "https://mast.stsci.edu/api/v0/invoke"
+    request_payload = {
+        "service": "Mast.Caom.Filtered",
+        "format": "json",
+        "params": {
+            "columns": (
+                "obs_collection,obs_id,target_name,instrument_name,"
+                "dataproduct_type,calib_level,t_min,t_max,t_exptime,"
+                "proposal_id,dataRights,s_ra,s_dec,obsid"
+            ),
+            "filters": [
+                {"paramName": "obs_collection", "values": ["JWST"]},
+                {"paramName": "dataRights", "values": ["PUBLIC"]}
+            ]
+        },
+        "pagesize": 500,
+        "page": 1
+    }
+    response = requests.post(
+        url,
+        data={"request": json.dumps(request_payload)},
+        timeout=TIMEOUT,
     )
-    df = table.to_pandas()
-    preferred = [
-        "obs_collection", "obs_id", "target_name", "instrument_name",
-        "dataproduct_type", "calib_level", "t_min", "t_max", "t_exptime",
-        "proposal_id", "dataRights", "s_ra", "s_dec", "obsid"
-    ]
-    df = df[[c for c in preferred if c in df.columns]].head(500).copy()
+    response.raise_for_status()
+    payload = response.json()
+    df = pd.DataFrame(payload.get("data", []))
     df["source"] = "MAST public JWST observation metadata"
-    save_csv(df, "jwst_public_observations.csv")
+    save_csv(df.head(500), "jwst_public_observations.csv")
+
 
 if __name__ == "__main__":
     jobs = [
