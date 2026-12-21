@@ -1,6 +1,6 @@
 """
 ORBIT-AI live data extractor
-Downloads and cleans public orbital, exoplanet, near-Earth-object, and JWST metadata.
+Downloads and cleans public orbital, exoplanet, near-Earth-object, JWST, and Hubble metadata.
 
 Run:
     pip install -r requirements.txt
@@ -135,12 +135,45 @@ def download_jwst_observations():
     save_csv(df.head(500), "jwst_public_observations.csv")
 
 
+def download_hubble_observations():
+    """Query public Hubble (HST) observation metadata using MAST API directly."""
+    url = "https://mast.stsci.edu/api/v0/invoke"
+    request_payload = {
+        "service": "Mast.Caom.Filtered",
+        "format": "json",
+        "params": {
+            "columns": (
+                "obs_collection,obs_id,target_name,instrument_name,"
+                "dataproduct_type,calib_level,t_min,t_max,t_exptime,"
+                "proposal_id,dataRights,s_ra,s_dec,obsid"
+            ),
+            "filters": [
+                {"paramName": "obs_collection", "values": ["HST"]},
+                {"paramName": "dataRights", "values": ["PUBLIC"]}
+            ]
+        },
+        "pagesize": 500,
+        "page": 1
+    }
+    response = requests.post(
+        url,
+        data={"request": json.dumps(request_payload)},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    df = pd.DataFrame(payload.get("data", []))
+    df["source"] = "MAST public Hubble observation metadata"
+    save_csv(df.head(500), "hubble_public_observations.csv")
+
+
 if __name__ == "__main__":
     jobs = [
         ("CelesTrak satellite orbital elements", download_celestrak_stations),
         ("NASA Exoplanet Archive", download_exoplanets),
         ("NASA/JPL CNEOS close approaches", download_cneos_close_approaches),
         ("MAST JWST public observations", download_jwst_observations),
+        ("MAST Hubble public observations", download_hubble_observations),
     ]
     failures = []
     for label, job in jobs:
