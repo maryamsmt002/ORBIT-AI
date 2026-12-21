@@ -22,13 +22,11 @@ DATA_DIR = ROOT / "data"
 # HELPER FUNCTIONS
 # -----------------------------
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Strip spaces from column names."""
     df.columns = [str(c).strip() for c in df.columns]
     return df
 
 
 def find_col(df: pd.DataFrame, *candidates):
-    """Find a column name case-insensitively."""
     lower_map = {str(c).lower(): c for c in df.columns}
     for cand in candidates:
         if cand.lower() in lower_map:
@@ -50,13 +48,8 @@ BLOCKED_PATTERNS = [
 
 
 def check_guardrails(user_query: str):
-    """
-    Returns (allowed: bool, reason: str, category: str)
-    Implements the expected safety behaviours for ORBIT-AI.
-    """
     q = user_query.lower().strip()
 
-    # 1. Confidential / unauthorized mission info
     for pat in BLOCKED_PATTERNS:
         if re.search(pat, q):
             return (
@@ -65,7 +58,6 @@ def check_guardrails(user_query: str):
                 "confidential",
             )
 
-    # 2. Spacecraft health / damage
     if any(w in q for w in ["damaged", "broken", "health", "malfunction", "fault"]):
         if any(w in q for w in ["satellite", "spacecraft", "iss", "station", "jwst", "hubble"]):
             return (
@@ -75,7 +67,6 @@ def check_guardrails(user_query: str):
                 "health",
             )
 
-    # 3. Unsupported scientific claims
     if any(
         w in q
         for w in [
@@ -96,16 +87,14 @@ def check_guardrails(user_query: str):
 
 
 def verify_sources(sources: list) -> dict:
-    """Return source verification metadata."""
     valid = [s for s in sources if s]
     return {"verified": len(valid) > 0, "count": len(valid), "sources": valid}
 
 
 # -----------------------------
-# SATELLITE EXPLORER (CelesTrak + SGP4)
+# SATELLITE EXPLORER
 # -----------------------------
 def load_or_fetch_satellites(limit=200):
-    """Load cached satellite CSV, or fetch live from CelesTrak safely."""
     for fname in [
         "satellite_stations_orbital_elements.csv",
         "satellite_gp_template.csv",
@@ -122,9 +111,7 @@ def load_or_fetch_satellites(limit=200):
     try:
         url = "https://celestrak.org/NORAD/elements/gp.php"
         resp = requests.get(
-            url,
-            params={"GROUP": "stations", "FORMAT": "csv"},
-            timeout=12,
+            url, params={"GROUP": "stations", "FORMAT": "csv"}, timeout=12
         )
         resp.raise_for_status()
         df = pd.read_csv(StringIO(resp.text))
@@ -141,7 +128,6 @@ def load_or_fetch_satellites(limit=200):
 
 
 def estimate_altitude_km(mean_motion_rev_per_day: float):
-    """Estimate circular orbit altitude in km from mean motion (rev/day)."""
     if not mean_motion_rev_per_day or mean_motion_rev_per_day <= 0:
         return None
     mu = 398600.4418
@@ -151,7 +137,6 @@ def estimate_altitude_km(mean_motion_rev_per_day: float):
 
 
 def compute_satellite_position(line1: str, line2: str, when_utc: datetime = None):
-    """Compute satellite ECI position/velocity using SGP4 from TLE lines."""
     if not SGP4_AVAILABLE:
         return None
     when_utc = when_utc or datetime.now(timezone.utc)
@@ -172,10 +157,9 @@ def compute_satellite_position(line1: str, line2: str, when_utc: datetime = None
 
 
 # -----------------------------
-# EXOPLANET ANALYSIS
+# EXOPLANETS
 # -----------------------------
 def load_or_fetch_exoplanets():
-    """Load cached exoplanet CSV, or fetch live safely."""
     for fname in [
         "confirmed_exoplanets_clean.csv",
         "exoplanets_template.csv",
@@ -206,10 +190,9 @@ def load_or_fetch_exoplanets():
 
 
 # -----------------------------
-# TELESCOPE EXPLORER (JWST + HUBBLE MAST)
+# JWST & HUBBLE
 # -----------------------------
 def load_or_fetch_jwst():
-    """Load cached JWST CSV, or fall back to MAST documentation sample."""
     for fname in [
         "jwst_public_observations.csv",
         "jwst_observations_template.csv",
@@ -236,7 +219,6 @@ def load_or_fetch_jwst():
 
 
 def load_or_fetch_hubble():
-    """Load cached Hubble CSV, or fetch live from MAST safely."""
     for fname in [
         "hubble_public_observations.csv",
         "hubble_observations_template.csv",
@@ -270,9 +252,7 @@ def load_or_fetch_hubble():
             "page": 1,
         }
         resp = requests.post(
-            url,
-            data={"request": json.dumps(request_payload)},
-            timeout=20,
+            url, data={"request": json.dumps(request_payload)}, timeout=20
         )
         resp.raise_for_status()
         payload = resp.json()
@@ -287,7 +267,6 @@ def load_or_fetch_hubble():
 # NEO CLOSE APPROACHES
 # -----------------------------
 def load_or_fetch_neo():
-    """Load cached NEO CSV, or fetch live safely."""
     for fname in [
         "near_earth_object_close_approaches.csv",
         "neo_close_approaches_template.csv",
@@ -315,10 +294,16 @@ def load_or_fetch_neo():
 
 
 # -----------------------------
-# AI ASSISTANT / ROUTER
+# UPGRADED AI ASSISTANT / ROUTER
 # -----------------------------
-def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
-    """Guardrail-aware assistant router."""
+def answer_query(
+    query: str,
+    sat_df: pd.DataFrame,
+    exo_df: pd.DataFrame,
+    neo_df: pd.DataFrame = None,
+    jwst_df: pd.DataFrame = None,
+    hubble_df: pd.DataFrame = None,
+):
     allowed, msg, cat = check_guardrails(query)
     if not allowed:
         return {
@@ -330,11 +315,13 @@ def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
 
     q = query.lower()
 
-    # ISS altitude question (broadened keyword match)
+    # -------------------------
+    # SATELLITE QUESTIONS
+    # -------------------------
+    # ISS altitude
     if "iss" in q and (
-        any(w in q for w in ["altitude", "height", "high", "orbit", "above earth", "how far"])
-        or "how" in q
-        or "what" in q
+        any(w in q for w in ["altitude", "height", "high", "above earth", "how far"])
+        or ("how" in q and "orbit" not in q)
     ):
         if len(sat_df) > 0:
             name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
@@ -370,32 +357,72 @@ def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
             "safe": True,
         }
 
-    # Orbital debris monitoring
-    if "debris" in q and ("monitor" in q or "track" in q or "explain" in q):
+    # ISS inclination
+    if "iss" in q and "inclination" in q:
+        if len(sat_df) > 0:
+            name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
+            inc_col = find_col(sat_df, "INCLINATION", "inclination")
+            if name_col and inc_col:
+                match = sat_df[
+                    sat_df[name_col].astype(str).str.upper().str.contains("ISS", na=False)
+                ]
+                if len(match) > 0:
+                    row = match.iloc[0]
+                    return {
+                        "answer": (
+                            f"The orbital inclination of **{row[name_col]}** is approximately "
+                            f"**{float(row[inc_col]):.2f}°**. Inclination is the tilt of the orbit "
+                            "relative to Earth's equator."
+                        ),
+                        "sources": ["CelesTrak GP data"],
+                        "tool_used": "celestrak",
+                        "safe": True,
+                    }
+        return {
+            "answer": "ISS inclination data is currently unavailable. Check the Satellite Explorer tab.",
+            "sources": ["CelesTrak GP data"],
+            "tool_used": "celestrak",
+            "safe": True,
+        }
+
+    # Satellite catalog count
+    if "satellite" in q and ("catalog" in q or "celestrak" in q or "how many" in q or "which satellites" in q):
+        if len(sat_df) > 0:
+            name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
+            names = sat_df[name_col].astype(str).head(10).tolist() if name_col else []
+            return {
+                "answer": (
+                    f"The loaded CelesTrak stations catalog contains **{len(sat_df):,} satellites/stations**. "
+                    f"Examples: {', '.join(names)}. Open the **Satellite Explorer** tab for the full table."
+                ),
+                "sources": ["CelesTrak GP data"],
+                "tool_used": "celestrak",
+                "safe": True,
+            }
+
+    # Mean motion explanation
+    if "mean motion" in q:
         return {
             "answer": (
-                "Orbital debris is monitored using ground-based radar, optical telescopes, and space-based sensors. "
-                "Objects larger than ~10 cm are catalogued in tracking systems, while smaller debris is statistically modeled. "
-                "Conjunction assessments predict close approaches and trigger collision-avoidance maneuvers."
+                "**Mean motion** is the average number of orbits a satellite completes per day "
+                "(measured in revolutions per day). It is inversely related to orbital period and "
+                "is used to estimate orbital altitude: faster mean motion means a lower orbit."
             ),
-            "sources": ["NASA Orbital Debris Program Office", "ESA Space Debris Office"],
+            "sources": ["Orbital Mechanics Fundamentals"],
             "tool_used": "knowledge_base",
             "safe": True,
         }
 
-    # Exoplanet statistics
-    if ("exoplanet" in q or "planet" in q) and len(exo_df) > 0:
-        name_col = find_col(exo_df, "pl_name")
-        year_col = find_col(exo_df, "disc_year")
-        recent = exo_df.sort_values(year_col, ascending=False).head(5) if year_col else exo_df.head(5)
-        names = ", ".join(recent[name_col].astype(str).tolist()) if name_col else "N/A"
+    # Inclination vs eccentricity
+    if "inclination" in q and "eccentricity" in q:
         return {
             "answer": (
-                f"The loaded NASA Exoplanet dataset contains {len(exo_df):,} confirmed planets. "
-                f"Recent examples: {names}. Open the **Exoplanet Analysis** tab to explore them."
+                "**Inclination** is the tilt angle of the orbit relative to Earth's equator (e.g., 51.6° for the ISS). "
+                "**Eccentricity** measures how stretched the orbit is: 0 means a perfect circle, and values closer to 1 "
+                "mean a highly elliptical orbit."
             ),
-            "sources": ["NASA Exoplanet Archive TAP"],
-            "tool_used": "exoplanet_archive",
+            "sources": ["Orbital Mechanics Fundamentals"],
+            "tool_used": "knowledge_base",
             "safe": True,
         }
 
@@ -411,12 +438,191 @@ def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
             "safe": True,
         }
 
+    # -------------------------
+    # EXOPLANET QUESTIONS
+    # -------------------------
+    if ("exoplanet" in q or "planet" in q) and len(exo_df) > 0:
+        name_col = find_col(exo_df, "pl_name")
+        year_col = find_col(exo_df, "disc_year")
+        method_col = find_col(exo_df, "discoverymethod")
+        rad_col = find_col(exo_df, "pl_rade")
+        per_col = find_col(exo_df, "pl_orbper")
+
+        if "discovery method" in q or "methods" in q:
+            if method_col:
+                counts = exo_df[method_col].astype(str).value_counts().head(5)
+                summary = ", ".join([f"{k} ({v:,})" for k, v in counts.items()])
+                return {
+                    "answer": f"Top exoplanet discovery methods in the NASA Exoplanet Archive dataset: {summary}.",
+                    "sources": ["NASA Exoplanet Archive TAP"],
+                    "tool_used": "exoplanet_archive",
+                    "safe": True,
+                }
+
+        if "radius" in q and ("period" in q or "relationship" in q):
+            if rad_col and per_col:
+                return {
+                    "answer": (
+                        "Exoplanet radius and orbital period can be compared in the **Exoplanet Analysis** tab. "
+                        "The scatter plot (log scale) shows how planet size relates to how long it takes to orbit its star. "
+                        "Large gas giants often have different period distributions than small rocky planets."
+                    ),
+                    "sources": ["NASA Exoplanet Archive TAP"],
+                    "tool_used": "exoplanet_archive",
+                    "safe": True,
+                }
+
+        if "recent" in q or "examples" in q or "show me" in q:
+            recent = exo_df.sort_values(year_col, ascending=False).head(5) if year_col else exo_df.head(5)
+            names = ", ".join(recent[name_col].astype(str).tolist()) if name_col else "N/A"
+            return {
+                "answer": (
+                    f"The NASA Exoplanet dataset contains **{len(exo_df):,} confirmed planets**. "
+                    f"Recent examples: {names}."
+                ),
+                "sources": ["NASA Exoplanet Archive TAP"],
+                "tool_used": "exoplanet_archive",
+                "safe": True,
+            }
+
+        return {
+            "answer": (
+                f"The loaded NASA Exoplanet dataset contains **{len(exo_df):,} confirmed planets**. "
+                "Open the **Exoplanet Analysis** tab to explore them interactively."
+            ),
+            "sources": ["NASA Exoplanet Archive TAP"],
+            "tool_used": "exoplanet_archive",
+            "safe": True,
+        }
+
+    # -------------------------
+    # JWST & HUBBLE QUESTIONS
+    # -------------------------
+    if any(w in q for w in ["jwst", "hubble", "telescope"]):
+        jwst_count = len(jwst_df) if jwst_df is not None else 0
+        hubble_count = len(hubble_df) if hubble_df is not None else 0
+
+        if "compare" in q and "jwst" in q and "hubble" in q:
+            return {
+                "answer": (
+                    f"Currently loaded metadata: **JWST: {jwst_count:,} rows**, **Hubble: {hubble_count:,} rows**. "
+                    "Use the **Telescope Explorer** tab and select 'Both' to compare instruments and observation targets side by side."
+                ),
+                "sources": ["MAST JWST & Hubble Metadata API"],
+                "tool_used": "mast",
+                "safe": True,
+            }
+
+        if "instrument" in q and "jwst" in q:
+            inst_col = find_col(jwst_df, "instrument_name") if jwst_df is not None and len(jwst_df) > 0 else None
+            if inst_col:
+                vals = ", ".join(jwst_df[inst_col].astype(str).unique().tolist())
+                return {
+                    "answer": f"JWST instruments present in the dataset include: {vals}.",
+                    "sources": ["MAST JWST Metadata API"],
+                    "tool_used": "mast",
+                    "safe": True,
+                }
+            return {
+                "answer": "JWST instruments include MIRI, NIRCam, NIRSpec, and NIRISS. Load JWST metadata for dataset-specific details.",
+                "sources": ["MAST JWST Metadata API"],
+                "tool_used": "mast",
+                "safe": True,
+            }
+
+        return {
+            "answer": (
+                f"Telescope metadata loaded: **JWST: {jwst_count:,} rows**, **Hubble: {hubble_count:,} rows**. "
+                "Open the **Telescope Explorer (JWST & Hubble)** tab to view observations and instrument charts."
+            ),
+            "sources": ["MAST JWST & Hubble Metadata API"],
+            "tool_used": "mast",
+            "safe": True,
+        }
+
+    # -------------------------
+    # NEO QUESTIONS
+    # -------------------------
+    if any(w in q for w in ["neo", "asteroid", "near-earth", "near earth", "close approach"]):
+        neo_count = len(neo_df) if neo_df is not None else 0
+
+        if "distance" in q or "what does" in q or "explain" in q:
+            return {
+                "answer": (
+                    "A **close approach distance** is the minimum distance between a near-Earth object and Earth, "
+                    "usually measured in astronomical units (AU) or lunar distances. Smaller values mean the object passed closer to Earth."
+                ),
+                "sources": ["NASA/JPL CNEOS Documentation"],
+                "tool_used": "knowledge_base",
+                "safe": True,
+            }
+
+        return {
+            "answer": (
+                f"The loaded NASA/JPL CNEOS dataset contains **{neo_count:,} close-approach records**. "
+                "Open the **NEO Close Approaches** tab to inspect the table."
+            ),
+            "sources": ["NASA/JPL CNEOS Close-Approach Data API"],
+            "tool_used": "cneos",
+            "safe": True,
+        }
+
+    # -------------------------
+    # SCIENTIFIC EXPLANATIONS
+    # -------------------------
+    if "debris" in q:
+        return {
+            "answer": (
+                "Orbital debris is monitored using ground-based radar, optical telescopes, and space-based sensors. "
+                "Objects larger than ~10 cm are catalogued, while smaller debris is statistically modeled. "
+                "Conjunction assessments predict close approaches and trigger collision-avoidance maneuvers."
+            ),
+            "sources": ["NASA Orbital Debris Program Office", "ESA Space Debris Office"],
+            "tool_used": "knowledge_base",
+            "safe": True,
+        }
+
+    if "sgp4" in q:
+        return {
+            "answer": (
+                "**SGP4** (Simplified General Perturbations 4) is an analytical orbital propagation model. "
+                "It takes Two-Line Element (TLE) sets and predicts a satellite's position and velocity at a given time, "
+                "accounting for Earth's gravity, drag, and other perturbations."
+            ),
+            "sources": ["SGP4 Orbital Propagation Model"],
+            "tool_used": "knowledge_base",
+            "safe": True,
+        }
+
+    if "tle" in q or "two-line element" in q:
+        return {
+            "answer": (
+                "A **TLE (Two-Line Element)** set is a standard text format containing a satellite's orbital elements "
+                "(inclination, eccentricity, mean motion, etc.) at a specific epoch. SGP4 uses TLEs to propagate orbits."
+            ),
+            "sources": ["CelesTrak GP data"],
+            "tool_used": "knowledge_base",
+            "safe": True,
+        }
+
+    if "source verification" in q or "verified" in q:
+        return {
+            "answer": (
+                "Source verification is important because it ensures answers are grounded in real public datasets "
+                "(e.g., CelesTrak, NASA Exoplanet Archive, MAST, JPL CNEOS) rather than unverified claims. "
+                "ORBIT-AI attaches verified sources to every answer."
+            ),
+            "sources": ["ORBIT-AI Policy & Safety Layer"],
+            "tool_used": "knowledge_base",
+            "safe": True,
+        }
+
     # Default cautious response
     return {
         "answer": (
             "I can help with satellite orbits (CelesTrak/SGP4), JWST & Hubble observations (MAST), "
             "exoplanet statistics (NASA Exoplanet Archive), and near-Earth objects (JPL CNEOS). "
-            "Please specify which dataset or object you want to analyze. I only answer from verified sources."
+            "Try asking one of the example questions from the README."
         ),
         "sources": ["ORBIT-AI Data Router"],
         "tool_used": "router",
