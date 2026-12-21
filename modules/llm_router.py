@@ -139,7 +139,7 @@ def answer_with_llm(query, sat_df, exo_df, neo_df=None, jwst_df=None, hubble_df=
                 sources = ["ORBIT-AI Tool Router"]
 
             follow_up = client.models.generate_content(
-                model="gemini-2.0-flash",
+                model="gemini-3.8-flash",
                 contents=[
                     types.Content(role="user", parts=[types.Part.from_text(text=query)]),
                     response.candidates[0].content,
