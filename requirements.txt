@@ -1,0 +1,9 @@
+streamlit
+pandas
+numpy
+requests
+plotly
+sgp4
+astroquery
+scikit-learn
+gTTS

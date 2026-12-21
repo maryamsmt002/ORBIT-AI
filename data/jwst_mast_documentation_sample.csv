@@ -1,0 +1,2 @@
+obs_collection,obs_id,target_name,instrument_name,dataproduct_type,calib_level,intent_type,t_min_mjd,t_max_mjd,exposure_time_s,proposal_id,proposal_pi,obsid,data_rights,source,source_url
+JWST,jw01039-o004_t001_miri_ch3-long,NGC6552,MIRI,cube,3,science,59706.50301039352,59706.51692592593,555.008,1039,"Dicken, Daniel",83209967,PUBLIC,MAST JWST Metadata API documentation example,https://outerspace.stsci.edu/spaces/MASTDOCS/pages/150113030/API+for+JWST+Metadata

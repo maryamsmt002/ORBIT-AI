@@ -1,0 +1,37 @@
+{
+  "pack_name": "ORBIT-AI NASA & Space Data Starter Pack",
+  "created_utc_date": "2026-12-21",
+  "contents": [
+    {
+      "file": "data/jwst_mast_documentation_sample.csv",
+      "rows": 1,
+      "status": "real documented MAST API example",
+      "source": "https://outerspace.stsci.edu/spaces/MASTDOCS/pages/150113030/API+for+JWST+Metadata"
+    },
+    {
+      "file": "data/satellite_gp_template.csv",
+      "rows": 0,
+      "status": "schema template; filled by live extractor",
+      "source": "CelesTrak GP data"
+    },
+    {
+      "file": "data/exoplanets_template.csv",
+      "rows": 0,
+      "status": "schema template; filled by live extractor",
+      "source": "NASA Exoplanet Archive TAP"
+    },
+    {
+      "file": "data/neo_close_approaches_template.csv",
+      "rows": 0,
+      "status": "schema template; filled by live extractor",
+      "source": "NASA/JPL CNEOS API"
+    },
+    {
+      "file": "data/jwst_observations_template.csv",
+      "rows": 0,
+      "status": "schema template; filled by live extractor",
+      "source": "MAST"
+    }
+  ],
+  "important_note": "The live extractor requires internet access when executed. The current environment could not fetch the APIs directly, so no live API response is represented as a downloaded dataset."
+}
