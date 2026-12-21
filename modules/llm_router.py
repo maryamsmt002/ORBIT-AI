@@ -103,7 +103,7 @@ def answer_with_llm(query, sat_df, exo_df, neo_df=None, jwst_df=None, hubble_df=
 
     try:
         response = client.models.generate_content(
-            model="gemini-2.0-flash",
+            model="gemini-3.8-flash",
             contents=query,
             config=types.GenerateContentConfig(
                 tools=[types.Tool(function_declarations=tools)],
