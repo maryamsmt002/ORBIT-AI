@@ -1,4 +1,5 @@
 import re
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from io import StringIO
@@ -105,7 +106,6 @@ def verify_sources(sources: list) -> dict:
 # -----------------------------
 def load_or_fetch_satellites(limit=200):
     """Load cached satellite CSV, or fetch live from CelesTrak safely."""
-    # 1. Always try local CSV files first
     for fname in [
         "satellite_stations_orbital_elements.csv",
         "satellite_gp_template.csv",
@@ -119,7 +119,6 @@ def load_or_fetch_satellites(limit=200):
             except Exception:
                 pass
 
-    # 2. Try live fetch with timeout protection
     try:
         url = "https://celestrak.org/NORAD/elements/gp.php"
         resp = requests.get(
@@ -207,7 +206,7 @@ def load_or_fetch_exoplanets():
 
 
 # -----------------------------
-# TELESCOPE EXPLORER (JWST/Hubble MAST)
+# TELESCOPE EXPLORER (JWST + HUBBLE MAST)
 # -----------------------------
 def load_or_fetch_jwst():
     """Load cached JWST CSV, or fall back to MAST documentation sample."""
@@ -234,6 +233,54 @@ def load_or_fetch_jwst():
             pass
 
     return pd.DataFrame(), "No JWST data available"
+
+
+def load_or_fetch_hubble():
+    """Load cached Hubble CSV, or fetch live from MAST safely."""
+    for fname in [
+        "hubble_public_observations.csv",
+        "hubble_observations_template.csv",
+    ]:
+        csv_path = DATA_DIR / fname
+        if csv_path.exists():
+            try:
+                df = pd.read_csv(csv_path)
+                if len(df) > 0:
+                    return normalize_columns(df), f"Local cached CSV: {fname}"
+            except Exception:
+                pass
+
+    try:
+        url = "https://mast.stsci.edu/api/v0/invoke"
+        request_payload = {
+            "service": "Mast.Caom.Filtered",
+            "format": "json",
+            "params": {
+                "columns": (
+                    "obs_collection,obs_id,target_name,instrument_name,"
+                    "dataproduct_type,calib_level,t_min,t_max,t_exptime,"
+                    "proposal_id,dataRights,s_ra,s_dec,obsid"
+                ),
+                "filters": [
+                    {"paramName": "obs_collection", "values": ["HST"]},
+                    {"paramName": "dataRights", "values": ["PUBLIC"]},
+                ],
+            },
+            "pagesize": 500,
+            "page": 1,
+        }
+        resp = requests.post(
+            url,
+            data={"request": json.dumps(request_payload)},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        df = pd.DataFrame(payload.get("data", []))
+        df["source"] = "MAST public Hubble observation metadata"
+        return normalize_columns(df.head(500)), "Live MAST Hubble API"
+    except Exception as e:
+        return pd.DataFrame(), f"Hubble API unavailable ({e})"
 
 
 # -----------------------------
@@ -363,7 +410,7 @@ def answer_query(query: str, sat_df: pd.DataFrame, exo_df: pd.DataFrame):
     # Default cautious response
     return {
         "answer": (
-            "I can help with satellite orbits (CelesTrak/SGP4), JWST observations (MAST), "
+            "I can help with satellite orbits (CelesTrak/SGP4), JWST & Hubble observations (MAST), "
             "exoplanet statistics (NASA Exoplanet Archive), and near-Earth objects (JPL CNEOS). "
             "Please specify which dataset or object you want to analyze. I only answer from verified sources."
         ),
