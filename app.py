@@ -84,7 +84,11 @@ if menu == "🤖 AI Assistant":
     if st.button("Ask ORBIT-AI") and user_q:
         sat_df, _ = get_sat_data()
         exo_df, _ = get_exo_data()
-        res = answer_query(user_q, sat_df, exo_df)
+        neo_df, _ = get_neo_data()
+        jwst_df, _ = get_jwst_data()
+        hubble_df, _ = get_hubble_data()
+
+        res = answer_query(user_q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
 
         st.markdown("### Response")
         st.write(res["answer"])
@@ -305,7 +309,11 @@ elif menu == "🎙️ Voice Assistant":
     if st.button("Generate Voice Response") and q:
         sat_df, _ = get_sat_data()
         exo_df, _ = get_exo_data()
-        res = answer_query(q, sat_df, exo_df)
+        neo_df, _ = get_neo_data()
+        jwst_df, _ = get_jwst_data()
+        hubble_df, _ = get_hubble_data()
+
+        res = answer_query(q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
 
         st.write(res["answer"])
         badge = verify_sources(res["sources"])
