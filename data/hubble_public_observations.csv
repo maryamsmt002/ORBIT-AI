@@ -1,0 +1,4 @@
+obs_collection,obs_id,target_name,instrument_name,dataproduct_type,calib_level,t_min,t_max,t_exptime,proposal_id,dataRights,source
+HST,j9l101010_tdrf,HD 209458,WFC3,image,3,55000.0,55000.1,1200.0,11569,PUBLIC,MAST public Hubble observation sample
+HST,ics801010_tdrf,NGC 6304,ACS/WFC,image,3,54000.0,54000.1,800.0,10775,PUBLIC,MAST public Hubble observation sample
+HST,jb6f01010_tdrf,M101,WFC3,image,3,56000.0,56000.1,1500.0,12540,PUBLIC,MAST public Hubble observation sample
