@@ -26,6 +26,12 @@ from modules.story_data import (
     FULL_STORY_SECTIONS,
     ASSETS_DIR,
 )
+from game.game_engine import (
+    load_game_data,
+    init_game_state,
+    submit_answer,
+    reset_game_state,
+)
 
 st.set_page_config(
     page_title="ORBIT-AI",
@@ -47,6 +53,7 @@ menu = st.sidebar.radio(
         "📊 Data Science Lab",
         "🎙️ Voice Assistant",
         "📖 Cosmic Tales",
+        "🎮 Space Mission Game",
         "📚 Research Library",
         "🛡️ Guardrails Status",
     ],
@@ -374,7 +381,67 @@ elif menu == "📖 Cosmic Tales":
 
 
 # ==============================
-# 9. RESEARCH LIBRARY
+# 9. SPACE MISSION GAME
+# ==============================
+elif menu == "🎮 Space Mission Game":
+    st.subheader("🎮 Space Mission Adventures")
+    st.caption("Become a space mission commander. Solve scientific challenges and complete your expedition.")
+
+    game_data = load_game_data()
+    missions = game_data["missions"]
+
+    if "mission_game" not in st.session_state:
+        st.session_state["mission_game"] = init_game_state()
+
+    state = st.session_state["mission_game"]
+
+    if not state["started"] and not state["completed"]:
+        st.write(game_data["intro"])
+        if st.button("🚀 Start Mission"):
+            state["started"] = True
+            st.session_state["mission_game"] = state
+            st.rerun()
+
+    elif state["completed"]:
+        max_score = sum(m["points"] for m in missions)
+        st.success(f"🏁 Mission Complete! Final Score: {state['score']} / {max_score}")
+        st.subheader("Mission Log")
+        for ans in state["answers"]:
+            status = "✅" if ans["correct"] else "❌"
+            st.write(f"{status} {ans['mission']}")
+
+        if st.button("🔄 Play Again"):
+            st.session_state["mission_game"] = reset_game_state()
+            st.rerun()
+
+    else:
+        idx = state["current_index"]
+        mission = missions[idx]
+
+        st.progress((idx + 1) / len(missions))
+        st.markdown(f"### {mission['name']}")
+        st.write(mission["brief"])
+
+        choice = st.radio(
+            "Choose your command:",
+            mission["choices"],
+            key=f"choice_{idx}",
+        )
+
+        if st.button("Submit Answer"):
+            selected_index = mission["choices"].index(choice)
+            state = submit_answer(state, missions, selected_index)
+            st.session_state["mission_game"] = state
+            st.rerun()
+
+        if state.get("feedback"):
+            st.info(state["feedback"])
+
+        st.caption(f"Current Score: {state['score']}")
+
+
+# ==============================
+# 10. RESEARCH LIBRARY
 # ==============================
 elif menu == "📚 Research Library":
     st.subheader("Research Library — Find scientific information and sources")
@@ -392,7 +459,7 @@ elif menu == "📚 Research Library":
 
 
 # ==============================
-# 10. GUARDRAILS STATUS
+# 11. GUARDRAILS STATUS
 # ==============================
 elif menu == "🛡️ Guardrails Status":
     st.subheader("Policy & Safety Layer — Expected Behaviours")
