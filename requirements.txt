@@ -8,3 +8,4 @@ astroquery
 scikit-learn
 gTTS
 google-genai
+groq
