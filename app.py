@@ -18,6 +18,14 @@ from modules.core import (
     find_col,
 )
 from modules.llm_router import answer_with_llm
+from modules.story_data import (
+    STORY_TITLE,
+    STORY_SUBTITLE,
+    STORY_TAGS,
+    STORY_CHAPTERS_OVERVIEW,
+    FULL_STORY_SECTIONS,
+    ASSETS_DIR,
+)
 
 st.set_page_config(
     page_title="ORBIT-AI",
@@ -38,12 +46,16 @@ menu = st.sidebar.radio(
         "☄️ NEO Close Approaches",
         "📊 Data Science Lab",
         "🎙️ Voice Assistant",
+        "📖 Cosmic Tales",
         "📚 Research Library",
         "🛡️ Guardrails Status",
     ],
 )
 
 
+# ==============================
+# CACHED DATA LOADERS
+# ==============================
 @st.cache_data(ttl=3600)
 def get_sat_data():
     return load_or_fetch_satellites()
@@ -153,7 +165,7 @@ elif menu == "🛰️ Satellite Explorer":
 
 
 # ==============================
-# 3. TELESCOPE EXPLORER
+# 3. TELESCOPE EXPLORER (JWST & HUBBLE)
 # ==============================
 elif menu == "🔭 Telescope Explorer (JWST & Hubble)":
     st.subheader("Telescope Explorer — JWST & Hubble Observations")
@@ -318,7 +330,51 @@ elif menu == "🎙️ Voice Assistant":
 
 
 # ==============================
-# 8. RESEARCH LIBRARY
+# 8. COSMIC TALES (STORY SECTION)
+# ==============================
+elif menu == "📖 Cosmic Tales":
+    st.subheader("Cosmic Tales — Explore original stories from the universe")
+    st.caption("An original cosmic fantasy story for ORBIT-AI")
+
+    banner_path = ASSETS_DIR / "story_banner.png"
+    if banner_path.exists():
+        st.image(str(banner_path), use_container_width=True)
+    else:
+        st.info("Story banner image not found in `assets/story_banner.png`.")
+
+    st.markdown(f"## {STORY_TITLE}")
+    st.caption(STORY_SUBTITLE)
+    st.markdown(f"*{STORY_TAGS}*")
+    st.divider()
+
+    st.subheader("Featured Chapters")
+    cols = st.columns(2)
+    for idx, chap in enumerate(STORY_CHAPTERS_OVERVIEW):
+        with cols[idx % 2]:
+            img_path = ASSETS_DIR / chap["image"]
+            if img_path.exists():
+                st.image(str(img_path), use_container_width=True)
+            else:
+                st.warning(f"Image missing: `{chap['image']}`")
+            st.markdown(f"**{chap['number']}**")
+            st.markdown(f"### {chap['title']}")
+            st.caption(chap["summary"])
+
+    st.divider()
+
+    st.subheader("The Polished Story")
+    for section in FULL_STORY_SECTIONS:
+        st.markdown(f"### {section['heading']}")
+        img_path = ASSETS_DIR / section.get("image", "")
+        if section.get("image") and img_path.exists():
+            st.image(str(img_path), use_container_width=True)
+        for para in section["paragraphs"]:
+            st.write(para)
+        st.divider()
+
+
+# ==============================
+# 9. RESEARCH LIBRARY
 # ==============================
 elif menu == "📚 Research Library":
     st.subheader("Research Library — Find scientific information and sources")
@@ -336,7 +392,7 @@ elif menu == "📚 Research Library":
 
 
 # ==============================
-# 9. GUARDRAILS STATUS
+# 10. GUARDRAILS STATUS
 # ==============================
 elif menu == "🛡️ Guardrails Status":
     st.subheader("Policy & Safety Layer — Expected Behaviours")
