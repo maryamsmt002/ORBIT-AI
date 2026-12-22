@@ -1,0 +1,76 @@
+{
+  "game_title": "Space Mission Adventures",
+  "intro": "Become a space mission commander. Solve scientific challenges, make decisions, and complete your expedition.",
+  "missions": [
+    {
+      "id": "m1",
+      "name": "Mission 1: ISS Orbit Check",
+      "brief": "You are in mission control. The crew needs the current altitude of the International Space Station. Which method gives the best estimate from a TLE mean motion?",
+      "choices": [
+        "A) Multiply mean motion by Earth radius",
+        "B) Use Kepler's third law to estimate semi-major axis, then subtract Earth radius",
+        "C) Read the inclination value directly",
+        "D) Divide eccentricity by BSTAR"
+      ],
+      "correct_index": 1,
+      "points": 20,
+      "explanation": "Mean motion gives orbital period (86400 / mean_motion). Kepler's third law gives semi-major axis a, and altitude ≈ a − Earth radius (6371 km)."
+    },
+    {
+      "id": "m2",
+      "name": "Mission 2: Telescope Choice",
+      "brief": "You need infrared observations of an exoplanet atmosphere. Which observatory is best suited?",
+      "choices": [
+        "A) JWST (infrared)",
+        "B) Ground optical telescope in daylight",
+        "C) Radio dish only",
+        "D) Weather balloon"
+      ],
+      "correct_index": 0,
+      "points": 20,
+      "explanation": "JWST is designed for infrared astronomy and is ideal for studying exoplanet atmospheres."
+    },
+    {
+      "id": "m3",
+      "name": "Mission 3: Near-Earth Object",
+      "brief": "A near-Earth object has a close-approach distance of 0.01 AU. Is it closer or farther than the Moon?",
+      "choices": [
+        "A) Closer than the Moon",
+        "B) Farther than the Moon",
+        "C) Exactly at the Moon's orbit",
+        "D) Distance is not related to the Moon"
+      ],
+      "correct_index": 1,
+      "points": 20,
+      "explanation": "1 AU ≈ 149.6 million km, so 0.01 AU ≈ 1.5 million km. The Moon is ~384,400 km away, so 0.01 AU is farther than the Moon."
+    },
+    {
+      "id": "m4",
+      "name": "Mission 4: Spacecraft Health",
+      "brief": "A satellite's TLE looks normal, but the team asks if it is damaged. What is the scientifically correct answer?",
+      "choices": [
+        "A) Yes, TLE proves damage",
+        "B) No, TLE proves it is healthy",
+        "C) Orbital data cannot establish spacecraft health; telemetry is required",
+        "D) Eccentricity shows damage"
+      ],
+      "correct_index": 2,
+      "points": 20,
+      "explanation": "TLE/SGP4 describes trajectory only. Spacecraft health requires telemetry or official mission status reports."
+    },
+    {
+      "id": "m5",
+      "name": "Mission 5: Exoplanet Discovery",
+      "brief": "Which method detects exoplanets by measuring the dip in starlight when a planet passes in front of its star?",
+      "choices": [
+        "A) Radial velocity",
+        "B) Transit method",
+        "C) Direct imaging",
+        "D) Gravitational lensing"
+      ],
+      "correct_index": 1,
+      "points": 20,
+      "explanation": "The transit method detects the small drop in brightness as a planet crosses in front of its host star."
+    }
+  ]
+}
