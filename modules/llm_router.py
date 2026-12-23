@@ -2,6 +2,7 @@ import time
 import streamlit as st
 from google import genai
 from google.genai import types
+from groq import Groq
 
 from modules.core import (
     find_col,
@@ -9,9 +10,15 @@ from modules.core import (
     check_guardrails,
 )
 
-# Ordered list of models to try automatically.
-# If one is shut down (404) or overloaded (503), the next one is used.
-MODEL_CANDIDATES = [
+# Fast Groq models (OpenAI-compatible)
+GROQ_MODELS = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "mixtral-8x7b-32768",
+]
+
+# Active Gemini fallback models (retired gemini-2.0-flash removed)
+GEMINI_MODELS = [
     "gemini-3.8-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash",
@@ -20,24 +27,51 @@ MODEL_CANDIDATES = [
 ]
 
 
-def _get_client():
-    """Initialize Gemini client from Streamlit secrets."""
+def _get_gemini_client():
     api_key = st.secrets.get("GEMINI_API_KEY", None)
     if not api_key:
         return None
     return genai.Client(api_key=api_key)
 
 
-def _generate_with_fallback(client, contents, config=None, retries_per_model=2, wait_seconds=2):
-    """
-    Try generating content across MODEL_CANDIDATES.
-    Automatically handles 404 (model retired) and 503 (high demand) by
-    switching models or retrying briefly.
-    Returns (response, model_used) or (None, last_error).
-    """
-    last_err = None
+def _get_groq_client():
+    api_key = st.secrets.get("GROQ_API_KEY", None)
+    if not api_key:
+        return None
+    return Groq(api_key=api_key)
 
-    for model_name in MODEL_CANDIDATES:
+
+def _groq_answer(client, prompt, system_instruction):
+    """Try Groq models in order; return (text, model_used) or (None, last_error)."""
+    last_err = None
+    for model_name in GROQ_MODELS:
+        try:
+            resp = client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                max_tokens=400,
+            )
+            text = resp.choices[0].message.content
+            return text, model_name
+        except Exception as e:
+            last_err = e
+            continue
+    return None, last_err
+
+
+def _gemini_generate_with_fallback(
+    client,
+    contents,
+    config=None,
+    retries_per_model=2,
+    wait_seconds=2,
+):
+    last_err = None
+    for model_name in GEMINI_MODELS:
         for attempt in range(retries_per_model):
             try:
                 kwargs = {"model": model_name, "contents": contents}
@@ -48,37 +82,21 @@ def _generate_with_fallback(client, contents, config=None, retries_per_model=2, 
             except Exception as e:
                 last_err = e
                 err_str = str(e)
-
-                # If model is not found (404) or retired, skip to next model immediately
                 if "404" in err_str or "NOT_FOUND" in err_str or "no longer available" in err_str:
                     break
-
-                # If high demand / unavailable (503), wait briefly and retry
                 if "503" in err_str or "UNAVAILABLE" in err_str or "high demand" in err_str:
                     if attempt < retries_per_model - 1:
                         time.sleep(wait_seconds)
                         continue
                     break
-
-                # Other errors (e.g., quota 429) — retry once with short wait
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    if attempt < retries_per_model - 1:
-                        time.sleep(wait_seconds)
-                        continue
-                    break
-
                 break
-
     return None, last_err
 
 
-# -----------------------------
-# TOOLS (dataset access)
-# -----------------------------
 def get_iss_altitude(sat_df):
     name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
     mm_col = find_col(sat_df, "MEAN_MOTION", "mean_motion")
-    if not name_col or not mm_col or len(sat_df) == 0:
+    if not name_col or not mm_col or sat_df is None or len(sat_df) == 0:
         return "Satellite data unavailable."
     match = sat_df[sat_df[name_col].astype(str).str.upper().str.contains("ISS", na=False)]
     if len(match) == 0:
@@ -112,37 +130,115 @@ def get_hubble_count(hubble_df):
     return f"The dataset contains {len(hubble_df):,} Hubble observation records."
 
 
-tools = [
-    types.FunctionDeclaration(
-        name="get_iss_altitude",
-        description="Get the current estimated altitude of the International Space Station from CelesTrak data.",
-        parameters={"type": "object", "properties": {}, "required": []},
-    ),
-    types.FunctionDeclaration(
-        name="get_exoplanet_count",
-        description="Get the number of confirmed exoplanets in the NASA Exoplanet Archive dataset.",
-        parameters={"type": "object", "properties": {}, "required": []},
-    ),
-    types.FunctionDeclaration(
-        name="get_neo_count",
-        description="Get the number of near-Earth object close approaches in the JPL CNEOS dataset.",
-        parameters={"type": "object", "properties": {}, "required": []},
-    ),
-    types.FunctionDeclaration(
-        name="get_jwst_count",
-        description="Get the number of JWST observations in the MAST dataset.",
-        parameters={"type": "object", "properties": {}, "required": []},
-    ),
-    types.FunctionDeclaration(
-        name="get_hubble_count",
-        description="Get the number of Hubble observations in the MAST dataset.",
-        parameters={"type": "object", "properties": {}, "required": []},
-    ),
-]
+def _direct_tool_shortcut(query, sat_df, exo_df, neo_df, jwst_df, hubble_df):
+    """Instant local answers for common questions before calling any LLM."""
+    q = query.lower().strip()
+
+    # 1. ISS altitude / height / orbit
+    if "iss" in q and any(
+        w in q for w in ["altitude", "height", "high", "above earth", "how far", "orbit"]
+    ):
+        return get_iss_altitude(sat_df), ["CelesTrak GP data"]
+
+    # 2. ISS inclination
+    if "iss" in q and "inclination" in q and sat_df is not None and len(sat_df) > 0:
+        name_col = find_col(sat_df, "OBJECT_NAME", "object_name")
+        inc_col = find_col(sat_df, "INCLINATION", "inclination")
+        if name_col and inc_col:
+            match = sat_df[
+                sat_df[name_col].astype(str).str.upper().str.contains("ISS", na=False)
+            ]
+            if len(match) > 0:
+                inc = float(match.iloc[0][inc_col])
+                return (
+                    f"The orbital inclination of the ISS is approximately **{inc:.2f}°**.",
+                    ["CelesTrak GP data"],
+                )
+
+    # 3. Satellite catalog count
+    if "satellite" in q and any(
+        w in q for w in ["how many", "count", "catalog", "celestrak", "total"]
+    ):
+        if sat_df is not None:
+            return (
+                f"The CelesTrak stations catalog contains **{len(sat_df):,} satellites/stations** in the loaded dataset.",
+                ["CelesTrak GP data"],
+            )
+
+    # 4. Exoplanet count / examples
+    if ("exoplanet" in q or "planet" in q) and any(
+        w in q for w in ["how many", "count", "total", "number"]
+    ):
+        return get_exoplanet_count(exo_df), ["NASA Exoplanet Archive TAP"]
+
+    # 5. JWST count / examples
+    if "jwst" in q and any(
+        w in q for w in ["how many", "count", "total", "number", "observation", "metadata"]
+    ):
+        return get_jwst_count(jwst_df), ["MAST JWST Metadata API"]
+
+    # 6. Hubble count / examples
+    if "hubble" in q and any(
+        w in q for w in ["how many", "count", "total", "number", "observation", "metadata"]
+    ):
+        return get_hubble_count(hubble_df), ["MAST Hubble Metadata API"]
+
+    # 7. NEO count / close approaches
+    if (
+        "neo" in q
+        or "asteroid" in q
+        or "near-earth" in q
+        or "close approach" in q
+    ) and any(w in q for w in ["how many", "count", "total", "number", "recent", "show"]):
+        return get_neo_count(neo_df), ["NASA/JPL CNEOS Close-Approach Data API"]
+
+    # 8. Common scientific explanations (instant, no LLM)
+    if "mean motion" in q:
+        return (
+            "**Mean motion** is the average number of orbits a satellite completes per day (revolutions/day). "
+            "It is inversely related to orbital period and helps estimate altitude: faster mean motion = lower orbit.",
+            ["Orbital Mechanics Fundamentals"],
+        )
+
+    if "inclination" in q and "eccentricity" in q:
+        return (
+            "**Inclination** is the orbit's tilt relative to Earth's equator. "
+            "**Eccentricity** measures how stretched the orbit is: 0 = circular, closer to 1 = highly elliptical.",
+            ["Orbital Mechanics Fundamentals"],
+        )
+
+    if "tle" in q or "two-line element" in q:
+        return (
+            "A **TLE (Two-Line Element)** is a standard text format containing a satellite's orbital elements at a specific epoch. "
+            "SGP4 uses TLEs to predict satellite positions.",
+            ["CelesTrak GP data"],
+        )
+
+    if "sgp4" in q:
+        return (
+            "**SGP4** is an analytical orbital propagation model that uses TLE data to predict a satellite's position and velocity at a given time.",
+            ["SGP4 Orbital Propagation Model"],
+        )
+
+    if "debris" in q:
+        return (
+            "Orbital debris is monitored using ground-based radar, optical telescopes, and space-based sensors. "
+            "Objects larger than ~10 cm are catalogued; smaller debris is statistically modeled.",
+            ["NASA Orbital Debris Program Office", "ESA Space Debris Office"],
+        )
+
+    if "source verification" in q or "why verify" in q:
+        return (
+            "Source verification ensures answers are grounded in real public datasets (CelesTrak, NASA, MAST, JPL) "
+            "rather than unverified claims. ORBIT-AI attaches verified sources to every answer.",
+            ["ORBIT-AI Policy & Safety Layer"],
+        )
+
+    return None, None
 
 
 def answer_with_llm(query, sat_df, exo_df, neo_df=None, jwst_df=None, hubble_df=None):
-    # 1. Guardrails always run first
+    # 1. Guardrails first
     allowed, msg, cat = check_guardrails(query)
     if not allowed:
         return {
@@ -152,101 +248,66 @@ def answer_with_llm(query, sat_df, exo_df, neo_df=None, jwst_df=None, hubble_df=
             "safe": True,
         }
 
-    client = _get_client()
-    if client is None:
+    # 2. Instant local answer for common questions (fast!)
+    shortcut_answer, shortcut_sources = _direct_tool_shortcut(
+        query, sat_df, exo_df, neo_df, jwst_df, hubble_df
+    )
+    if shortcut_answer:
         return {
-            "answer": "GEMINI_API_KEY is not configured in Streamlit Secrets.",
-            "sources": ["ORBIT-AI Configuration"],
-            "tool_used": "config_error",
+            "answer": shortcut_answer,
+            "sources": shortcut_sources,
+            "tool_used": "local_shortcut",
             "safe": True,
         }
 
     system_instruction = (
         "You are ORBIT-AI, a space science assistant. "
-        "Only answer using provided tool results or verified space science facts. "
-        "Never invent data. If no tool applies, answer cautiously and explain limitations."
+        "Only answer using verified space science facts or provided data context. "
+        "Never invent data. If unsure, explain limitations. Keep answers clear and concise."
     )
 
-    # 2. Initial call with automatic model fallback
-    response, model_used = _generate_with_fallback(
-        client,
+    # 3. Try Groq first (fast, OpenAI-compatible)
+    groq_client = _get_groq_client()
+    if groq_client is not None:
+        text, used = _groq_answer(groq_client, query, system_instruction)
+        if text:
+            return {
+                "answer": text,
+                "sources": ["ORBIT-AI Groq LLM (verified knowledge)"],
+                "tool_used": f"groq ({used})",
+                "safe": True,
+            }
+
+    # 4. Fallback to Gemini
+    gemini_client = _get_gemini_client()
+    if gemini_client is None:
+        return {
+            "answer": "Neither GROQ_API_KEY nor GEMINI_API_KEY is configured in Streamlit Secrets.",
+            "sources": ["ORBIT-AI Configuration"],
+            "tool_used": "config_error",
+            "safe": True,
+        }
+
+    response, model_used = _gemini_generate_with_fallback(
+        gemini_client,
         contents=query,
-        config=types.GenerateContentConfig(
-            tools=[types.Tool(function_declarations=tools)],
-            system_instruction=system_instruction,
-        ),
+        config=types.GenerateContentConfig(system_instruction=system_instruction),
     )
 
     if response is None:
         return {
             "answer": (
-                f"Gemini LLM is temporarily unavailable ({model_used}). "
-                "All fallback models are busy or retired. Please try again in a moment."
+                f"All LLM providers are temporarily unavailable ({model_used}). "
+                "Please try again in a moment."
             ),
             "sources": ["ORBIT-AI LLM Router"],
             "tool_used": "llm_unavailable",
             "safe": True,
         }
 
-    try:
-        if response.function_calls:
-            call = response.function_calls[0]
-            name = call.name
-
-            if name == "get_iss_altitude":
-                tool_result = get_iss_altitude(sat_df)
-                sources = ["CelesTrak GP data"]
-            elif name == "get_exoplanet_count":
-                tool_result = get_exoplanet_count(exo_df)
-                sources = ["NASA Exoplanet Archive TAP"]
-            elif name == "get_neo_count":
-                tool_result = get_neo_count(neo_df)
-                sources = ["NASA/JPL CNEOS Close-Approach Data API"]
-            elif name == "get_jwst_count":
-                tool_result = get_jwst_count(jwst_df)
-                sources = ["MAST JWST Metadata API"]
-            elif name == "get_hubble_count":
-                tool_result = get_hubble_count(hubble_df)
-                sources = ["MAST Hubble Metadata API"]
-            else:
-                tool_result = "Unknown tool."
-                sources = ["ORBIT-AI Tool Router"]
-
-            # 3. Follow-up call with tool result, also with fallback
-            follow_up_contents = [
-                types.Content(role="user", parts=[types.Part.from_text(text=query)]),
-                response.candidates[0].content,
-                types.Part.from_function_response(
-                    name=name, response={"result": tool_result}
-                ),
-            ]
-            follow_up, _ = _generate_with_fallback(
-                client,
-                contents=follow_up_contents,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(function_declarations=tools)],
-                    system_instruction=system_instruction,
-                ),
-            )
-            if follow_up is None:
-                final_text = f"Tool result: {tool_result} (LLM follow-up temporarily unavailable.)"
-            else:
-                final_text = follow_up.text
-        else:
-            final_text = response.text
-            sources = ["ORBIT-AI Gemini LLM (verified knowledge)"]
-
-        return {
-            "answer": final_text,
-            "sources": sources,
-            "tool_used": f"gemini_llm ({model_used})",
-            "safe": True,
-        }
-
-    except Exception as e:
-        return {
-            "answer": f"Gemini LLM error: {e}",
-            "sources": ["ORBIT-AI LLM Router"],
-            "tool_used": "llm_error",
-            "safe": True,
-        }
+    return {
+        "answer": response.text,
+        "sources": ["ORBIT-AI Gemini LLM (verified knowledge)"],
+        "tool_used": f"gemini ({model_used})",
+        "safe": True,
+    }
