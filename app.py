@@ -88,6 +88,22 @@ def get_neo_data():
     return load_or_fetch_neo()
 
 
+# Safe wrapper around LLM call
+def safe_answer(query, sat_df, exo_df, neo_df, jwst_df, hubble_df):
+    try:
+        return answer_with_llm(query, sat_df, exo_df, neo_df, jwst_df, hubble_df)
+    except Exception:
+        return {
+            "answer": (
+                "The AI service is temporarily busy. You can still explore data in "
+                "Satellite Explorer, Exoplanet Analysis, and NEO tabs."
+            ),
+            "sources": ["ORBIT-AI Safe Fallback"],
+            "tool_used": "safe_fallback",
+            "safe": True,
+        }
+
+
 # ==============================
 # 1. AI ASSISTANT
 # ==============================
@@ -104,7 +120,7 @@ if menu == "🤖 AI Assistant":
         jwst_df, _ = get_jwst_data()
         hubble_df, _ = get_hubble_data()
 
-        res = answer_with_llm(user_q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
+        res = safe_answer(user_q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
 
         st.markdown("### Response")
         st.write(res["answer"])
@@ -322,7 +338,7 @@ elif menu == "🎙️ Voice Assistant":
         jwst_df, _ = get_jwst_data()
         hubble_df, _ = get_hubble_data()
 
-        res = answer_with_llm(q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
+        res = safe_answer(q, sat_df, exo_df, neo_df, jwst_df, hubble_df)
         st.write(res["answer"])
 
         try:
